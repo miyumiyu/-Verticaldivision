@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>X用 4分割画像生成ツール (Pro)</title>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+JP:wght@400;500;700&display=swap');
+        
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #0f172a; /* slate-900 */
+            color: #f1f5f9; /* slate-100 */
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        .drop-zone {
+            background-image: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' fill='none' rx='16' ry='16' stroke='%23475569' stroke-width='2' stroke-dasharray='12%2c 12' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
+            transition: all 0.2s ease;
+        }
+        .drop-zone:hover, .drop-zone.active {
+            background-color: rgba(59, 130, 246, 0.05);
+            background-image: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' fill='none' rx='16' ry='16' stroke='%233B82F6' stroke-width='2' stroke-dasharray='12%2c 12' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
+        }
+        
+        /* 枠のドラッグ用カーソル */
+        .cursor-grab { cursor: grab; }
+        .cursor-grabbing { cursor: grabbing; }
+
+        /* スライダーのカスタマイズ */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 0 2px #1e293b;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #475569;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useRef, useEffect, useCallback, useMemo } = React;
+
+        // --- Icons ---
+        const IconUpload = () => <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>;
+        const IconDownload = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>;
+        const IconTrash = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>;
+        const IconList = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>;
+        const IconSettings = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>;
+        const IconZoomIn = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></svg>;
+
+        // --- Core Logic ---
+        
+        const TARGET_ASPECT_RATIO = 4 / 9; // 縦積み全体の比率 (16:9 x 4)
+        const PREVIEW_WIDTH = 200; // プレビューの固定幅
+
+        const App = () => {
+            // State
+            const [originalImage, setOriginalImage] = useState(null);
+            const [splitResults, setSplitResults] = useState([]);
+            
+            // Settings
+            const [autoCrop, setAutoCrop] = useState(true);
+            const [zoom, setZoom] = useState(1.0); // 1.0 ~ 3.0
+            const [enableGap, setEnableGap] = useState(false); // 隙間補正
+            const [gapPixels, setGapPixels] = useState(0); // 隙間のピクセル数 (画像上のピクセル)
+            
+            // Crop Position: 0.0 〜 1.0
+            const [cropRatioPos, setCropRatioPos] = useState({ x: 0.5, y: 0.5 });
+            
+            // UI State
+            const [isDraggingCrop, setIsDraggingCrop] = useState(false);
+            const [isProcessing, setIsProcessing] = useState(false);
+
+            // Refs
+            const fileInputRef = useRef(null);
+            const editorContainerRef = useRef(null);
+            const dragStartRef = useRef({ x: 0, y: 0 });
+            const startRatioRef = useRef({ x: 0.5, y: 0.5 });
+
+            // 画像読み込み
+            const handleFileSelect = (file) => {
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        setOriginalImage({
+                            src: img.src,
+                            width: img.width,
+                            height: img.height,
+                            el: img
+                        });
+                        // Reset settings
+                        setCropRatioPos({ x: 0.5, y: 0.5 });
+                        setZoom(1.0);
+                        setEnableGap(false);
+                        setGapPixels(Math.floor(img.height * 0.005)); // 初期値として画像の高さの0.5%程度を提案
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            };
+
+            // 隙間ピクセルのデフォルト値を画像サイズに合わせて更新
+            useEffect(() => {
+                if (originalImage && gapPixels === 0) {
+                     // デフォルトの隙間目安（高解像度なら大きく、低解像度なら小さく）
+                     setGapPixels(Math.max(2, Math.floor(originalImage.height * 0.004)));
+                }
+            }, [originalImage]);
+
+            // --- クロップ枠の計算ロジック ---
+            const calculateCropRect = useCallback(() => {
+                if (!originalImage) return null;
+
+                const { width: imgW, height: imgH } = originalImage;
+                
+                if (!autoCrop) {
+                    return { x: 0, y: 0, w: imgW, h: imgH };
+                }
+
+                const currentRatio = imgW / imgH;
+                
+                // ベースとなるクロップサイズ（ズーム1.0のとき）
+                let baseW, baseH;
+
+                if (currentRatio > TARGET_ASPECT_RATIO) {
+                    // 横長
+                    baseH = imgH;
+                    baseW = imgH * TARGET_ASPECT_RATIO;
+                } else {
+                    // 縦長
+                    baseW = imgW;
+                    baseH = imgW / TARGET_ASPECT_RATIO;
+                }
+
+                // ズーム適用
+                const cropW = baseW / zoom;
+                const cropH = baseH / zoom;
+
+                // 余白(可動範囲)
+                const remainW = imgW - cropW;
+                const remainH = imgH - cropH;
+
+                // 位置決定
+                const x = Math.max(0, Math.min(remainW, remainW * cropRatioPos.x));
+                const y = Math.max(0, Math.min(remainH, remainH * cropRatioPos.y));
+
+                return { x, y, w: cropW, h: cropH };
+
+            }, [originalImage, autoCrop, cropRatioPos, zoom]);
+
+            // --- プレビューの隙間計算 ---
+            const previewGap = useMemo(() => {
+                if (!enableGap || !originalImage) return 0;
+                
+                const rect = calculateCropRect();
+                if (!rect || rect.w === 0) return 0;
+
+                // プレビュー幅(200px)に対する画像の比率
+                const scale = PREVIEW_WIDTH / rect.w;
+                
+                // 設定されたgapPixelsをプレビューのスケールに合わせて縮小
+                return gapPixels * scale;
+            }, [enableGap, gapPixels, originalImage, calculateCropRect]);
+
+            // --- 画像分割処理 (Canvas) ---
+            const generateSplitImages = useCallback(async () => {
+                if (!originalImage) return;
+                
+                setIsProcessing(true);
+                await new Promise(r => setTimeout(r, 10));
+
+                const cropRect = calculateCropRect();
+                if (!cropRect) return;
+
+                const { x: sx, y: sy, w: sw, h: sh } = cropRect;
+                const img = originalImage.el;
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+
+                const results = [];
+
+                // 縦に4分割
+                const gap = enableGap ? gapPixels : 0;
+                const partH = (sh - (3 * gap)) / 4;
+                const partW = sw;
+                
+                for (let i = 0; i < 4; i++) {
+                    canvas.width = partW;
+                    canvas.height = partH;
+                    ctx.clearRect(0, 0, partW, partH);
+                    
+                    const sourceY = sy + (i * (partH + gap));
+                    
+                    ctx.drawImage(
+                        img,
+                        sx, sourceY, partW, partH,
+                        0, 0, partW, partH
+                    );
+                    
+                    results.push({ id: i + 1, src: canvas.toDataURL('image/png') });
+                }
+
+                setSplitResults(results);
+                setIsProcessing(false);
+
+            }, [originalImage, calculateCropRect, enableGap, gapPixels]);
+
+            // 再生成トリガー
+            useEffect(() => {
+                if (!isDraggingCrop) {
+                    generateSplitImages();
+                }
+            }, [isDraggingCrop, originalImage, autoCrop, zoom, enableGap, gapPixels]);
+
+
+            // --- ドラッグ操作ハンドラ ---
+            const handleDragStart = (clientX, clientY) => {
+                if (!autoCrop) return;
+                setIsDraggingCrop(true);
+                dragStartRef.current = { x: clientX, y: clientY };
+                startRatioRef.current = { ...cropRatioPos };
+            };
+
+            const handleDragMove = (clientX, clientY) => {
+                if (!isDraggingCrop || !editorContainerRef.current || !originalImage) return;
+
+                const deltaX = clientX - dragStartRef.current.x;
+                const deltaY = clientY - dragStartRef.current.y;
+
+                const imgEl = editorContainerRef.current.querySelector('img');
+                if (!imgEl) return;
+                const rect = imgEl.getBoundingClientRect();
+                const scale = rect.width / originalImage.width;
+
+                const cropRect = calculateCropRect();
+                const movableW = originalImage.width - cropRect.w;
+                const movableH = originalImage.height - cropRect.h;
+
+                const displayMovableW = movableW * scale;
+                const displayMovableH = movableH * scale;
+
+                let newRatioX = startRatioRef.current.x;
+                let newRatioY = startRatioRef.current.y;
+
+                if (displayMovableW > 1) {
+                    const ratioDelta = deltaX / displayMovableW;
+                    newRatioX = Math.max(0, Math.min(1, startRatioRef.current.x + ratioDelta));
+                }
+                
+                if (displayMovableH > 1) {
+                    const ratioDelta = deltaY / displayMovableH;
+                    newRatioY = Math.max(0, Math.min(1, startRatioRef.current.y + ratioDelta));
+                }
+
+                setCropRatioPos({ x: newRatioX, y: newRatioY });
+            };
+
+            const handleDragEnd = () => {
+                setIsDraggingCrop(false);
+            };
+
+            // イベントリスナー
+            useEffect(() => {
+                const onMouseMove = (e) => handleDragMove(e.clientX, e.clientY);
+                const onMouseUp = () => handleDragEnd();
+                const onTouchMove = (e) => {
+                    if (e.touches.length > 0) handleDragMove(e.touches[0].clientX, e.touches[0].clientY);
+                };
+                const onTouchEnd = () => handleDragEnd();
+
+                if (isDraggingCrop) {
+                    window.addEventListener('mousemove', onMouseMove);
+                    window.addEventListener('mouseup', onMouseUp);
+                    window.addEventListener('touchmove', onTouchMove, { passive: false });
+                    window.addEventListener('touchend', onTouchEnd);
+                }
+                return () => {
+                    window.removeEventListener('mousemove', onMouseMove);
+                    window.removeEventListener('mouseup', onMouseUp);
+                    window.removeEventListener('touchmove', onTouchMove);
+                    window.removeEventListener('touchend', onTouchEnd);
+                };
+            }, [isDraggingCrop, originalImage, cropRatioPos, zoom]);
+
+            // --- スタイル計算 ---
+            const cropStyle = useMemo(() => {
+                if (!originalImage) return {};
+                const rect = calculateCropRect();
+                if (!rect) return {};
+
+                const leftPct = (rect.x / originalImage.width) * 100;
+                const topPct = (rect.y / originalImage.height) * 100;
+                const widthPct = (rect.w / originalImage.width) * 100;
+                const heightPct = (rect.h / originalImage.height) * 100;
+
+                return {
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
+                    width: `${widthPct}%`,
+                    height: `${heightPct}%`
+                };
+            }, [originalImage, cropRatioPos, autoCrop, zoom]);
+
+            // 一括ダウンロード
+            const handleDownloadAll = async () => {
+                if (splitResults.length === 0) return;
+                for (const item of splitResults) {
+                    const link = document.createElement('a');
+                    link.href = item.src;
+                    link.download = `split_${item.id}.png`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    await new Promise(r => setTimeout(r, 200));
+                }
+            };
+
+            const handleReset = () => {
+                setOriginalImage(null);
+                setSplitResults([]);
+                setCropRatioPos({ x: 0.5, y: 0.5 });
+            };
+
+            return (
+                <div className="min-h-screen pb-20 px-4 md:px-8 max-w-6xl mx-auto font-sans">
+                    
+                    <header className="py-6 border-b border-slate-800 mb-8">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-blue-600 p-2 rounded-lg text-white">
+                                <IconList />
+                            </div>
+                            <div>
+                                <h1 className="text-xl font-bold tracking-tight text-white">X用 4分割君 <span className="text-blue-400 text-sm ml-2">v4.0 (Pro)</span></h1>
+                                <p className="text-slate-400 text-xs">縦長画像を「タップして全画面」表示に最適化</p>
+                            </div>
+                        </div>
+                    </header>
+
+                    <main>
+                        {!originalImage && (
+                            <div 
+                                className="drop-zone h-80 rounded-xl flex flex-col items-center justify-center cursor-pointer border border-dashed border-slate-700 hover:border-blue-500 group"
+                                onClick={() => fileInputRef.current?.click()}
+                                onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('active'); }}
+                                onDragLeave={(e) => { e.currentTarget.classList.remove('active'); }}
+                                onDrop={(e) => {
+                                    e.preventDefault();
+                                    e.currentTarget.classList.remove('active');
+                                    if (e.dataTransfer.files?.[0]) handleFileSelect(e.dataTransfer.files[0]);
+                                }}
+                            >
+                                <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={(e) => handleFileSelect(e.target.files?.[0])} />
+                                <div className="p-4 rounded-full bg-slate-800 group-hover:bg-slate-700 transition-colors mb-4">
+                                    <IconUpload />
+                                </div>
+                                <p className="text-lg font-medium text-slate-200">画像をドロップ または 選択</p>
+                                <p className="text-sm text-slate-500 mt-2">JPG, PNG, WEBP</p>
+                            </div>
+                        )}
+
+                        {originalImage && (
+                            <div className="space-y-8 animate-in fade-in duration-500">
+                                
+                                {/* Toolbar */}
+                                <div className="sticky top-4 z-30 bg-slate-800/80 backdrop-blur-md border border-slate-700 p-3 rounded-xl shadow-2xl space-y-3">
+                                    {/* Top Row: Buttons */}
+                                    <div className="flex flex-wrap gap-4 justify-between items-center">
+                                        <div className="flex gap-2 items-center">
+                                            <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium bg-blue-600/20 text-blue-200 border border-blue-500/30">
+                                                <IconList /> 縦積みモード
+                                            </div>
+                                            
+                                            <div className="w-px h-8 bg-slate-700 mx-1"></div>
+
+                                            <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer bg-slate-900 px-3 py-2 rounded-lg border border-slate-700 hover:bg-slate-700 transition-colors select-none">
+                                                <input 
+                                                    type="checkbox" 
+                                                    checked={enableGap} 
+                                                    onChange={(e) => setEnableGap(e.target.checked)}
+                                                    className="w-4 h-4 rounded border-slate-600 text-blue-600 focus:ring-blue-500 bg-slate-800"
+                                                />
+                                                <span className="flex items-center gap-1.5">
+                                                    <IconSettings />
+                                                    隙間補正
+                                                </span>
+                                            </label>
+                                        </div>
+
+                                        <div className="flex gap-2">
+                                            <button 
+                                                onClick={handleDownloadAll}
+                                                disabled={isProcessing}
+                                                className="flex items-center gap-2 bg-slate-100 text-slate-900 hover:bg-white px-4 py-2 rounded-lg font-bold text-sm shadow-lg transition-transform active:scale-95 disabled:opacity-50"
+                                            >
+                                                <IconDownload /> 一括保存
+                                            </button>
+                                            <button 
+                                                onClick={handleReset}
+                                                className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-700 rounded-lg transition-colors"
+                                            >
+                                                <IconTrash />
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Bottom Row: Sliders */}
+                                    <div className="flex flex-col sm:flex-row gap-6 border-t border-slate-700/50 pt-3">
+                                        {/* Zoom Slider */}
+                                        <div className="flex items-center gap-3 flex-1">
+                                            <span className="text-xs font-bold text-slate-400 w-16 flex items-center gap-1"><IconZoomIn /> 拡大</span>
+                                            <input 
+                                                type="range" 
+                                                min="1.0" max="3.0" step="0.1" 
+                                                value={zoom} 
+                                                onChange={(e) => setZoom(parseFloat(e.target.value))}
+                                                className="flex-1 h-1 bg-slate-600 rounded-lg appearance-none cursor-pointer"
+                                            />
+                                            <span className="text-xs text-slate-400 w-8 text-right">x{zoom.toFixed(1)}</span>
+                                        </div>
+
+                                        {/* Gap Size Slider (Only visible when enabled) */}
+                                        <div className={`flex items-center gap-3 flex-1 transition-opacity ${enableGap ? 'opacity-100' : 'opacity-30 pointer-events-none'}`}>
+                                            <span className="text-xs font-bold text-slate-400 w-16">隙間サイズ</span>
+                                            <input 
+                                                type="range" 
+                                                min="0" max="50" step="1" 
+                                                value={gapPixels} 
+                                                onChange={(e) => setGapPixels(parseInt(e.target.value))}
+                                                className="flex-1 h-1 bg-slate-600 rounded-lg appearance-none cursor-pointer"
+                                            />
+                                            <span className="text-xs text-slate-400 w-8 text-right">{gapPixels}px</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+                                    
+                                    {/* Left: Editor */}
+                                    <div className="space-y-2">
+                                        <h2 className="text-sm font-bold text-slate-400 flex items-center gap-2">
+                                            <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                                            トリミング位置の調整
+                                        </h2>
+                                        
+                                        <div 
+                                            ref={editorContainerRef}
+                                            className="relative w-full bg-slate-900 rounded-xl overflow-hidden border border-slate-700 select-none shadow-inner"
+                                            style={{ touchAction: 'none' }}
+                                        >
+                                            <div className="relative w-full flex justify-center items-center p-4 min-h-[300px]">
+                                                <img 
+                                                    src={originalImage.src} 
+                                                    alt="Original" 
+                                                    className="max-h-[60vh] max-w-full w-auto h-auto object-contain pointer-events-none opacity-50" 
+                                                    draggable="false"
+                                                />
+                                            </div>
+
+                                            <div className="absolute inset-0 flex justify-center items-center p-4 pointer-events-none">
+                                                <div className="relative inline-block leading-none">
+                                                    <img 
+                                                        src={originalImage.src} 
+                                                        className="max-h-[60vh] max-w-full w-auto h-auto object-contain opacity-0"
+                                                    />
+                                                    
+                                                    {/* クロップ枠 */}
+                                                    {autoCrop && (
+                                                        <div 
+                                                            className={`absolute border-2 border-yellow-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-auto ${isDraggingCrop ? 'cursor-grabbing' : 'cursor-grab'}`}
+                                                            style={cropStyle}
+                                                            onMouseDown={(e) => handleDragStart(e.clientX, e.clientY)}
+                                                            onTouchStart={(e) => e.touches[0] && handleDragStart(e.touches[0].clientX, e.touches[0].clientY)}
+                                                        >
+                                                            {/* ガイド線（隙間を考慮して描画） */}
+                                                            <div className="w-full h-full relative pointer-events-none">
+                                                                {enableGap && gapPixels > 0 ? (
+                                                                    // 隙間ありモードの場合、隙間の分だけ太い線（帯）を描画
+                                                                    (() => {
+                                                                        const rect = calculateCropRect();
+                                                                        if (!rect) return null;
+                                                                        const sh = rect.h;
+                                                                        const partHPct = ((sh - (3 * gapPixels)) / 4) / sh * 100;
+                                                                        const gapPct = (gapPixels / sh) * 100;
+                                                                        
+                                                                        return (
+                                                                            <>
+                                                                                <div className="absolute w-full bg-yellow-400/40" style={{ top: `${partHPct}%`, height: `${gapPct}%` }}></div>
+                                                                                <div className="absolute w-full bg-yellow-400/40" style={{ top: `${partHPct * 2 + gapPct}%`, height: `${gapPct}%` }}></div>
+                                                                                <div className="absolute w-full bg-yellow-400/40" style={{ top: `${partHPct * 3 + gapPct * 2}%`, height: `${gapPct}%` }}></div>
+                                                                            </>
+                                                                        );
+                                                                    })()
+                                                                ) : (
+                                                                    // 通常の細い線
+                                                                    <>
+                                                                        <div className="absolute top-1/4 w-full h-px bg-yellow-400/70 shadow-sm"></div>
+                                                                        <div className="absolute top-2/4 w-full h-px bg-yellow-400/70 shadow-sm"></div>
+                                                                        <div className="absolute top-3/4 w-full h-px bg-yellow-400/70 shadow-sm"></div>
+                                                                    </>
+                                                                )}
+                                                            </div>
+                                                            <div className="absolute top-2 left-2 bg-yellow-500 text-slate-900 text-[10px] font-bold px-1 rounded pointer-events-none">
+                                                                Drag me
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <p className="text-xs text-slate-500 text-center">
+                                            スライダーで拡大・縮小が可能です。
+                                        </p>
+                                    </div>
+
+                                    {/* Right: Preview */}
+                                    <div className="space-y-2">
+                                        <h2 className="text-sm font-bold text-slate-400 flex items-center gap-2">
+                                            <span className="w-2 h-2 rounded-full bg-green-500"></span>
+                                            完成イメージ (連結時)
+                                            {isProcessing && <span className="text-xs text-blue-400 animate-pulse">処理中...</span>}
+                                        </h2>
+
+                                        <div className="bg-black/50 p-4 rounded-xl border border-slate-800 flex justify-center min-h-[300px] items-center">
+                                            <div className="w-[200px] transition-all duration-300">
+                                                {/* Gap Style: 計算したプレビュー用の隙間を適用 */}
+                                                <div 
+                                                    className="grid w-full h-full grid-cols-1"
+                                                    style={{ gap: `${previewGap}px` }} 
+                                                >
+                                                    {splitResults.map((item) => (
+                                                        <div key={item.id} className="relative group bg-slate-800 overflow-hidden">
+                                                            <img 
+                                                                src={item.src} 
+                                                                className="w-full block h-auto"
+                                                                alt={`Part ${item.id}`}
+                                                            />
+                                                            <div className="absolute top-1 left-1 bg-black/50 text-white text-[10px] w-5 h-5 flex items-center justify-center rounded-full backdrop-blur-sm border border-white/10">
+                                                                {item.id}
+                                                            </div>
+                                                            {/* Individual Download */}
+                                                            <a 
+                                                                href={item.src} 
+                                                                download={`split_${item.id}.png`}
+                                                                className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white"
+                                                            >
+                                                                <IconDownload />
+                                                            </a>
+                                                        </div>
+                                                    ))}
+                                                    {splitResults.length === 0 && (
+                                                        <div className="col-span-full h-40 flex items-center justify-center text-slate-600">
+                                                            Generating...
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        
+                                        {enableGap && (
+                                            <div className="bg-yellow-400/10 border border-yellow-400/20 p-3 rounded-lg text-xs text-yellow-200">
+                                                <strong className="block mb-1">隙間補正 ON</strong>
+                                                画像のつなぎ目から {gapPixels}px ずつ削除して切り出しています。<br/>
+                                                プレビューでは縮尺に合わせて隙間を表示しています。
+                                            </div>
+                                        )}
+                                        
+                                        <div className="bg-slate-800/50 p-3 rounded-lg text-xs text-slate-400 leading-relaxed">
+                                            <p><strong className="text-slate-200">投稿のヒント:</strong> 保存した画像を番号順（1→2→3→4）に選択してXに投稿してください。</p>
+                                        </div>
+                                    </div>
+
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
